@@ -3,6 +3,65 @@
 
 #include "ConsumerThread.hpp"
 
+#include <array>
+
+namespace {
+
+inline std::array<uint8_t, 256> makeStdAaIdx() {
+	std::array<uint8_t, 256> tbl;
+	tbl.fill(255u);
+	const char *aas = "ACDEFGHIKLMNPQRSTVWY";
+	for (uint8_t i = 0; i < 20u; ++i) {
+		tbl[static_cast<uint8_t>(aas[i])] = i;
+	}
+	return tbl;
+}
+
+// Exact-bound sliding-window SEG pre-filter for default BLAST AA SEG parameters
+// (window == 12, locut <= 2.201).
+// H <= 2.2 iff sum_a (c_a * log2(c_a)) >= 12 * (log2(12) - 2.2) = 16.619550...
+// With 1e6 fixed-point scaling (max rounding error <= 6) and threshold 16,500,000,
+// returning false guarantees SeqBufferSeg() finds zero low-complexity regions.
+inline bool segPreFilterNeedsFullSeg(const std::string & seq) {
+	const size_t flen = seq.length();
+	if (flen < 12) return false;
+	static const std::array<uint8_t, 256> kStdAaIdx = makeStdAaIdx();
+	static const std::array<int32_t, 12> kNLogNDelta = {{
+		0, 2000000, 2754888, 3245112, 3609640, 3900135,
+		4141709, 4348516, 4529325, 4689956, 4834467, 4965802
+	}};
+	static const int32_t kSegThreshold = 16500000;
+	std::array<uint8_t, 20> counts;
+	counts.fill(0);
+	int32_t sum_nlogn = 0;
+	for (size_t i = 0; i < 12; ++i) {
+		const uint8_t a = kStdAaIdx[static_cast<uint8_t>(seq[i])];
+		if (a >= 20u) return true;
+		const uint8_t c = counts[a];
+		sum_nlogn += kNLogNDelta[c];
+		counts[a] = static_cast<uint8_t>(c + 1u);
+	}
+	if (sum_nlogn >= kSegThreshold) return true;
+	for (size_t i = 12; i < flen; ++i) {
+		const uint8_t a_in = kStdAaIdx[static_cast<uint8_t>(seq[i])];
+		if (a_in >= 20u) return true;
+		const uint8_t a_out = kStdAaIdx[static_cast<uint8_t>(seq[i - 12])];
+		if (a_in != a_out) {
+			const uint8_t c_out = static_cast<uint8_t>(counts[a_out] - 1u);
+			counts[a_out] = c_out;
+			sum_nlogn -= kNLogNDelta[c_out];
+			const uint8_t c_in = counts[a_in];
+			counts[a_in] = static_cast<uint8_t>(c_in + 1u);
+			sum_nlogn += kNLogNDelta[c_in];
+			if (sum_nlogn >= kSegThreshold) return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
+
 ConsumerThread::ConsumerThread(ProducerConsumerQueue<ReadItem*>* workQueue, Config * config) {
 
 	myWorkQueue = workQueue;
@@ -283,6 +342,12 @@ Fragment * ConsumerThread::getNextFragment(unsigned int min_score) {
 	fragments.erase(it);
 
 	while(config->SEG && f != NULL && !f->SEGchecked) {
+		if (config->blast_seg_params != nullptr &&
+		    config->blast_seg_params->window == 12 &&
+		    config->blast_seg_params->locut <= 2.201 &&
+		    !segPreFilterNeedsFullSeg(f->seq)) {
+			return f;
+		}
 		std::string convertedseq = f->seq;
 		for(size_t i = 0; i < convertedseq.length(); i++) {
 			convertedseq[i] = AMINOACID_TO_NCBISTDAA[(int)convertedseq[i]];
