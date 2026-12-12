@@ -167,11 +167,72 @@ FMI *read_fmi(FILE *fp) {
   f->startLcode = (int *)malloc((f->alen+1)*sizeof(int));
   fread(f->startLcode,sizeof(int),f->alen+1,fp);
   fmi_fill_codes(f->alen,f->startLcode);
+  init_fmi_kmer_tables(f);
   return f;
 }
 
 
 
+
+void init_fmi_kmer_tables(FMI *f) {
+  if (!f || !f->startLcode) return;
+  if (f->kmer4 != NULL) { free(f->kmer4); f->kmer4 = NULL; }
+  if (f->kmer5 != NULL) { free(f->kmer5); f->kmer5 = NULL; }
+  if (f->alen <= 0 || f->alen > 21 || f->bwtlen <= 0 || f->N1 <= 0) return;
+  const size_t alen = (size_t)f->alen;
+  const size_t n4 = alen * alen * alen * alen;
+  IndexType *tbl = (IndexType *)calloc(n4 * 2u, sizeof(IndexType));
+  if (!tbl) return;
+  const IndexType last_r1 = f->N1 - 1;
+  for (size_t c0 = 0; c0 < alen; ++c0) {
+    IndexType si0_0 = f->index1[last_r1][c0];
+    IndexType si0_1 = (c0 + 1u < alen) ? f->index1[last_r1][c0 + 1u] : f->bwtlen;
+    if (si0_0 >= si0_1) continue;
+    for (size_t c1 = 0; c1 < alen; ++c1) {
+      IndexType si1_0 = FMindex(f, (uchar)c1, si0_0);
+      IndexType si1_1 = FMindex(f, (uchar)c1, si0_1);
+      if (si1_0 >= si1_1) continue;
+      for (size_t c2 = 0; c2 < alen; ++c2) {
+        IndexType si2_0 = FMindex(f, (uchar)c2, si1_0);
+        IndexType si2_1 = FMindex(f, (uchar)c2, si1_1);
+        if (si2_0 >= si2_1) continue;
+        const size_t base2 = (c2 * alen + c1) * alen + c0;
+        const size_t stride3 = alen * alen * alen;
+        for (size_t c3 = 0; c3 < alen; ++c3) {
+          IndexType si3_0 = FMindex(f, (uchar)c3, si2_0);
+          IndexType si3_1 = FMindex(f, (uchar)c3, si2_1);
+          if (si3_0 < si3_1) {
+            size_t idx = (c3 * stride3 + base2) * 2u;
+            tbl[idx] = si3_0;
+            tbl[idx + 1u] = si3_1;
+          }
+        }
+      }
+    }
+  }
+  f->kmer4 = tbl;
+  if (f->bwtlen >= (IndexType)1000000000) {
+    const size_t n5 = n4 * alen;
+    IndexType *tbl5 = (IndexType *)calloc(n5 * 2u, sizeof(IndexType));
+    if (tbl5 != NULL) {
+      for (size_t idx4 = 0; idx4 < n4; ++idx4) {
+        IndexType si4_0 = tbl[idx4 * 2u];
+        IndexType si4_1 = tbl[idx4 * 2u + 1u];
+        if (si4_0 >= si4_1) continue;
+        IndexType *out_row = tbl5 + (idx4 * alen) * 2u;
+        for (size_t c4 = 0; c4 < alen; ++c4) {
+          IndexType si5_0 = FMindex(f, (uchar)c4, si4_0);
+          IndexType si5_1 = FMindex(f, (uchar)c4, si4_1);
+          if (si5_0 < si5_1) {
+            out_row[c4 * 2u] = si5_0;
+            out_row[c4 * 2u + 1u] = si5_1;
+          }
+        }
+      }
+      f->kmer5 = tbl5;
+    }
+  }
+}
 
 void write_fmi(const FMI *f, FILE *fp) {
   write_fmi_common(f, sizeof(ushort), fp);
