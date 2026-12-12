@@ -69,7 +69,8 @@ static inline IndexType fmi_chpt_value_with_dir(const FMI *f, const IndexType k,
   */
   chpt1 = chpt2>>(ex1-ex2);
 
-  return f->index1[chpt1][c] + f->index2[chpt2][c];
+  return f->index1[(size_t)chpt1 * (size_t)f->alen + c] +
+         f->index2[(size_t)chpt2 * (size_t)f->alen + c];
 }
 
 
@@ -80,7 +81,6 @@ static inline IndexType fmi_chpt_value_with_dir(const FMI *f, const IndexType k,
    + some additionals
 */
 static FMI *alloc_FMI_common(uchar *bwt, IndexType bwtlen, int alen, size_t index2_size) {
-  int i;
   FMI *f = (FMI*)malloc(sizeof(FMI));
   f->alen = alen;
   f->bwt = bwt;
@@ -89,10 +89,8 @@ static FMI *alloc_FMI_common(uchar *bwt, IndexType bwtlen, int alen, size_t inde
   if (f->N1<<ex1 == bwtlen) f->N1 -= 1;
   f->N2 = ((bwtlen-1)>>ex2)+2;
   if (f->N1<<ex2 == bwtlen) f->N2 -= 1;
-  f->index1 = (IndexType **)malloc(f->N1*sizeof(IndexType *));
-  for (i=0;i<f->N1;++i) f->index1[i]=(IndexType *)malloc(alen*sizeof(IndexType));
-  f->index2 = (ushort**)malloc(f->N2*sizeof(ushort*));
-  for (i=0;i<f->N2;++i) f->index2[i]=(ushort *)malloc(index2_size*alen);
+  f->index1 = (IndexType *)malloc((size_t)f->N1 * (size_t)alen * sizeof(IndexType));
+  f->index2 = (ushort *)malloc((size_t)f->N2 * (size_t)alen * index2_size);
   return f;
 }
 
@@ -109,10 +107,10 @@ static FMI *makeIndex_common(uchar *bwt, long bwtlen, int alen) {
 
   current = (int *)calloc(alen,sizeof(int));
   total = (IndexType *)calloc(alen,sizeof(IndexType));
-  for (a=0;a<alen;++a) fmi->index2[0][a]=0;
+  for (a=0;a<alen;++a) fmi->index2[a]=0;
 
   /*
-  for (a=0;a<alen;++a) fmi->index1[0][a]=0;
+  for (a=0;a<alen;++a) fmi->index1[a]=0;
   for (a=0;a<alen;++a) current[a]=total[a]=0;
   */
 
@@ -126,13 +124,13 @@ static FMI *makeIndex_common(uchar *bwt, long bwtlen, int alen) {
     /* Check if we are at a checkpoint 1 */
     if ( !(ii&check1) ) {
       R1 = ii>>ex1;
-      for (a=0;a<alen;++a) fmi->index1[R1][a]=total[a];
+      for (a=0;a<alen;++a) fmi->index1[(size_t)R1 * (size_t)alen + a]=total[a];
     }
     /* Check if we are at a checkpoint 2 */
     if ( ii>0 && !(ii&check2) ) {
       R2 = ii>>ex2;
       /* Checkpoint values */
-      for (a=0; a<alen; ++a) fmi->index2[R2][a]=(ushort)(total[a]-fmi->index1[R1][a]);
+      for (a=0; a<alen; ++a) fmi->index2[(size_t)R2 * (size_t)alen + a]=(ushort)(total[a]-fmi->index1[(size_t)R1 * (size_t)alen + a]);
       /* Reset counter */
       for (a=0;a<alen;++a) current[a]=0;
       i=0;
@@ -154,15 +152,21 @@ static FMI *makeIndex_common(uchar *bwt, long bwtlen, int alen) {
   // R2 = 1+(ii>>ex2);
   R2 = fmi->N2-1;
   /* Insert values in checkpoint 2 */
-  for (a=0;a<alen;++a) fmi->index2[R2][a]=(ushort)(total[a]-fmi->index1[R1][a]);
+  for (a=0;a<alen;++a) fmi->index2[(size_t)R2 * (size_t)alen + a]=(ushort)(total[a]-fmi->index1[(size_t)R1 * (size_t)alen + a]);
 
   fprintf(stderr,"index2 done ... ");
 
   // Save the letter starts in the last index1
   // Add to all of index1
-  fmi->index1[fmi->N1-1][0]=0;
-  for (a=1;a<alen;++a) fmi->index1[fmi->N1-1][a]=fmi->index1[fmi->N1-1][a-1]+total[a-1];
-  for (R1=0; R1 < fmi->N1-1; ++R1) for (a=1;a<alen;++a) fmi->index1[R1][a] += fmi->index1[fmi->N1-1][a];
+  {
+    size_t last_base = (size_t)(fmi->N1-1) * (size_t)alen;
+    fmi->index1[last_base]=0;
+    for (a=1;a<alen;++a) fmi->index1[last_base + a]=fmi->index1[last_base + a - 1]+total[a-1];
+    for (R1=0; R1 < fmi->N1-1; ++R1) {
+      size_t r1_base = (size_t)R1 * (size_t)alen;
+      for (a=1;a<alen;++a) fmi->index1[r1_base + a] += fmi->index1[last_base + a];
+    }
+  }
 
   free(current);
   free(total);
@@ -173,14 +177,13 @@ static FMI *makeIndex_common(uchar *bwt, long bwtlen, int alen) {
 
 /* Write the FMI in file (binary) */
 static void write_fmi_common(const FMI *f, int index2_size, FILE *fp) {
-  int i;
   fwrite(&(f->alen),sizeof(int),1,fp);
   fwrite(&(f->bwtlen),sizeof(IndexType),1,fp);
   fwrite(&(f->N1),sizeof(int),1,fp);
   fwrite(&(f->N2),sizeof(int),1,fp);
-  fwrite(f->bwt,sizeof(uchar),f->bwtlen,fp);
-  for (i=0; i<f->N1; ++i) fwrite(f->index1[i],sizeof(IndexType),f->alen,fp);
-  for (i=0; i<f->N2; ++i) fwrite(f->index2[i],1,f->alen*index2_size,fp);
+  fwrite(f->bwt,sizeof(uchar),(size_t)f->bwtlen,fp);
+  fwrite(f->index1,sizeof(IndexType),(size_t)f->N1 * (size_t)f->alen,fp);
+  fwrite(f->index2,(size_t)index2_size,(size_t)f->N2 * (size_t)f->alen,fp);
 }
 
 
@@ -188,7 +191,6 @@ static void write_fmi_common(const FMI *f, int index2_size, FILE *fp) {
 /* Read the FMI in file (binary)
 */
 static FMI *read_fmi_common(int index2_size, FILE *fp) {
-  int i;
   FMI *f = (FMI *)malloc(sizeof(FMI));
 
   f->bwt=NULL;
@@ -198,20 +200,18 @@ static FMI *read_fmi_common(int index2_size, FILE *fp) {
   fread(&(f->N1),sizeof(int),1,fp);
   fread(&(f->N2),sizeof(int),1,fp);
 
-  f->bwt=(uchar *)malloc(f->bwtlen*sizeof(uchar));
-  fread(f->bwt,sizeof(uchar),f->bwtlen,fp);
+  size_t bwt_bytes = (size_t)f->bwtlen * sizeof(uchar);
+  f->bwt=(uchar *)malloc(bwt_bytes);
+  fread(f->bwt,sizeof(uchar),(size_t)f->bwtlen,fp);
 
-  f->index1 = (IndexType **)malloc(f->N1*sizeof(IndexType *));
-  for (i=0;i<f->N1;++i) {
-    f->index1[i]=(IndexType *)malloc(f->alen*sizeof(IndexType));
-    fread(f->index1[i],sizeof(IndexType),f->alen,fp);
-  }
+  size_t idx1_bytes = (size_t)f->N1 * (size_t)f->alen * sizeof(IndexType);
+  f->index1 = (IndexType *)malloc(idx1_bytes);
+  fread(f->index1,sizeof(IndexType),(size_t)f->N1 * (size_t)f->alen,fp);
 
-  f->index2 = (ushort**)malloc(f->N2*sizeof(uchar*));
-  for (i=0;i<f->N2;++i) {
-    f->index2[i]=(ushort *)malloc(f->alen*index2_size);
-    fread(f->index2[i],1,f->alen*index2_size,fp);
-  }
+  size_t idx2_bytes = (size_t)f->N2 * (size_t)f->alen * (size_t)index2_size;
+  f->index2 = (ushort *)malloc(idx2_bytes);
+  fread(f->index2,(size_t)index2_size,(size_t)f->N2 * (size_t)f->alen,fp);
+
 
   return f;
 }

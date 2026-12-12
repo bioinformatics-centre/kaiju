@@ -225,13 +225,15 @@ static inline int fmi_chpt_difference(FMI *f, IndexType k, uchar c, int directio
   int diff;
 
   chpt2 = k>>ex2;
-  diff = (int)(f->index2[chpt2+1][c] - f->index2[chpt2][c]);
+  diff = (int)(f->index2[(size_t)(chpt2 + 1) * (size_t)f->alen + c] -
+               f->index2[(size_t)chpt2 * (size_t)f->alen + c]);
 
   /* Special case: k is just below chpt1 */
   if ( direction > 0 ) {
     chpt1 = k>>ex1;
     chpt1up = (chpt2+1)>>(ex1-ex2);
-    if (chpt1 != chpt1up) diff += (int)(f->index1[c][chpt1up] - f->index1[c][chpt1]);
+    if (chpt1 != chpt1up) diff += (int)(f->index1[(size_t)chpt1up * (size_t)f->alen + c] -
+                                        f->index1[(size_t)chpt1 * (size_t)f->alen + c]);
   }
 
   return diff;
