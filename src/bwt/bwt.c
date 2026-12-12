@@ -264,9 +264,47 @@ SI *maxMatches(FMI *f, char *str, int len, int L, int max_matches) {
 	int i, j, k;
 
 	// Go through the sequence from the back
+	const IndexType *kmer5 = f->kmer5;
+	const IndexType *kmer4 = f->kmer4;
+	const size_t alen = (size_t)f->alen;
 	for (j=len-1; j>=L-1; --j) {
-		i=j;
-		InitialSI(f, str[i], si);
+		if (kmer5 != NULL && L >= 5) {
+			uchar c0 = (uchar)str[j];
+			uchar c1 = (uchar)str[j - 1];
+			uchar c2 = (uchar)str[j - 2];
+			uchar c3 = (uchar)str[j - 3];
+			uchar c4 = (uchar)str[j - 4];
+			if ((size_t)c0 < alen && (size_t)c1 < alen && (size_t)c2 < alen &&
+			    (size_t)c3 < alen && (size_t)c4 < alen) {
+				size_t idx4 = (((size_t)c3 * alen + (size_t)c2) * alen + (size_t)c1) * alen + (size_t)c0;
+				size_t idx5 = (idx4 * alen + (size_t)c4) * 2u;
+				si[0] = kmer5[idx5];
+				si[1] = kmer5[idx5 + 1u];
+				if (si[0] >= si[1]) continue;
+				i = j - 4;
+			} else {
+				i = j;
+				InitialSI(f, c0, si);
+			}
+		} else if (kmer4 != NULL && L >= 4) {
+			uchar c0 = (uchar)str[j];
+			uchar c1 = (uchar)str[j - 1];
+			uchar c2 = (uchar)str[j - 2];
+			uchar c3 = (uchar)str[j - 3];
+			if ((size_t)c0 < alen && (size_t)c1 < alen && (size_t)c2 < alen && (size_t)c3 < alen) {
+				size_t idx = ((((size_t)c3 * alen + (size_t)c2) * alen + (size_t)c1) * alen + (size_t)c0) * 2u;
+				si[0] = kmer4[idx];
+				si[1] = kmer4[idx + 1u];
+				if (si[0] >= si[1]) continue;
+				i = j - 3;
+			} else {
+				i = j;
+				InitialSI(f, c0, si);
+			}
+		} else {
+			i=j;
+			InitialSI(f, str[i], si);
+		}
 		// Extend backward
 		while ( i-- > 0 ) {
 			if ( UpdateSI(f, str[i], si, NULL) == 0) break;

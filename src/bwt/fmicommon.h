@@ -93,6 +93,8 @@ static FMI *alloc_FMI_common(uchar *bwt, IndexType bwtlen, int alen, size_t inde
   for (i=0;i<f->N1;++i) f->index1[i]=(IndexType *)malloc(alen*sizeof(IndexType));
   f->index2 = (ushort**)malloc(f->N2*sizeof(ushort*));
   for (i=0;i<f->N2;++i) f->index2[i]=(ushort *)malloc(index2_size*alen);
+  f->kmer4 = NULL;
+  f->kmer5 = NULL;
   return f;
 }
 
@@ -213,6 +215,8 @@ static FMI *read_fmi_common(int index2_size, FILE *fp) {
     fread(f->index2[i],1,f->alen*index2_size,fp);
   }
 
+  f->kmer4 = NULL;
+  f->kmer5 = NULL;
   return f;
 }
 
