@@ -364,6 +364,7 @@ void ConsumerThread::addAllMismatchVariantsAtPosSI(const Fragment * f, unsigned 
 	IndexType siarray[2], siarrayupd[2];
 	siarray[0] = si->start;
 	siarray[1] = si->start+(IndexType)si->len;
+	const uint32_t present_mask = fmi_present_mask(config->fmi, siarray[0], siarray[1]);
 
 	for(auto itv : blosum_subst.at(origchar)) {
 		// we know the difference between score of original aa and substitution score, this
@@ -371,7 +372,9 @@ void ConsumerThread::addAllMismatchVariantsAtPosSI(const Fragment * f, unsigned 
 		// so we add this difference to the fragment
 		int score_after_subst = score + b62[aa2int[(uint8_t)origchar]][aa2int[(uint8_t)itv]];
 		if(score_after_subst >= (int)best_match_score && score_after_subst >= (int)config->min_score) {
-			if(UpdateSI(config->fmi, config->astruct->trans[(size_t)itv], siarray, siarrayupd) != 0) {
+			const uchar bwt_c = config->astruct->trans[(size_t)itv];
+			const bool may_exist = (bwt_c >= 32u) || ((present_mask & (1u << bwt_c)) != 0u);
+			if(may_exist && UpdateSI(config->fmi, bwt_c, siarray, siarrayupd) != 0) {
 				fragment[pos] = itv;
 				int diff = b62[aa2int[(uint8_t)origchar]][aa2int[(uint8_t)itv]] - blosum62diag[aa2int[(uint8_t)itv]];
 				if(config->debug) std::cerr << "Adding fragment   " << fragment << " with mismatch at pos " << pos << " ,diff " << f->diff+diff << ", max score " << score_after_subst << "\n";

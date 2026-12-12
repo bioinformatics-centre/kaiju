@@ -158,6 +158,37 @@ IndexType InitialSI(FMI *f, uchar ct, IndexType *si) {
 	 Note that the actual SI is from si[0] to si[1]-1
 	 */
 IndexType UpdateSI(FMI *f, uchar ct, IndexType *si, IndexType *newsi) {
+	IndexType si0 = si[0];
+	IndexType si1 = si[1];
+	IndexType d = si1 - si0;
+	if (d > 0 && d <= 32 && si0 >= 0 && si1 <= f->bwtlen) {
+		if (d == 1) {
+			if (f->byte_to_letter[f->bwt[si0]] != ct) return 0;
+			IndexType r = FMindex(f, ct, si0);
+			if (!newsi) newsi = si;
+			newsi[0] = r;
+			newsi[1] = r + 1;
+			return 1;
+		}
+		const uchar *bwt = f->bwt;
+		const uchar *p = bwt + si0;
+		const uchar *end = bwt + si1;
+		const uchar *first = NULL;
+		IndexType cnt = 0;
+		for (; p < end; ++p) {
+			if (f->byte_to_letter[*p] == ct) {
+				if (cnt == 0) first = p;
+				++cnt;
+			}
+		}
+		if (cnt == 0) return 0;
+		IndexType r = FMindex(f, ct, (IndexType)(first - bwt));
+		if (!newsi) newsi = si;
+		newsi[0] = r;
+		newsi[1] = r + cnt;
+		return cnt;
+	}
+
 	IndexType nsi[2];
 
 	nsi[0] = FMindex(f, ct, si[0]);

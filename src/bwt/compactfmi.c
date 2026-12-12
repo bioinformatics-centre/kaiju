@@ -167,11 +167,36 @@ FMI *read_fmi(FILE *fp) {
   f->startLcode = (int *)malloc((f->alen+1)*sizeof(int));
   fread(f->startLcode,sizeof(int),f->alen+1,fp);
   fmi_fill_codes(f->alen,f->startLcode);
+  init_fmi_byte_to_letter(f);
   return f;
 }
 
 
 
+
+void init_fmi_byte_to_letter(FMI *f) {
+  int a, k;
+  if (!f || !f->startLcode) return;
+  for (a = 0; a < f->alen; ++a) {
+    int hi = f->startLcode[a + 1];
+    if (hi > 256) hi = 256;
+    for (k = f->startLcode[a]; k < hi; ++k) {
+      f->byte_to_letter[k] = (uchar)a;
+    }
+  }
+}
+
+uint32_t fmi_present_mask(const FMI *f, IndexType si0, IndexType si1) {
+  if (si1 <= si0) return 0u;
+  if (si1 - si0 > 64 || f->alen > 32 || si0 < 0 || si1 > f->bwtlen) return ~0u;
+  uint32_t mask = 0u;
+  const uchar *p = f->bwt + si0;
+  const uchar *end = f->bwt + si1;
+  while (p < end) {
+    mask |= (1u << f->byte_to_letter[*p++]);
+  }
+  return mask;
+}
 
 void write_fmi(const FMI *f, FILE *fp) {
   write_fmi_common(f, sizeof(ushort), fp);
