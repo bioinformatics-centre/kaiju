@@ -10,6 +10,7 @@
 
 
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -170,6 +171,9 @@ suffixArray *init_suffixArray(SEQstruct *ss, int chpt_exp) {
   suffixArray_make_hash(ss, s, (int)(0.5*bwtlen/nseq));
 
   s->sa=NULL;
+  s->ids=NULL;
+  s->id_chunks=NULL;
+  s->n_id_chunks=0;
   s->seqTermOrder=NULL;
   s->seqlengths=NULL;
 
@@ -293,15 +297,71 @@ suffixArray *read_suffixArray_header(FILE *fp) {
   fread(&(s->check),sizeof(long),1,fp);
 
   fread(&(s->nseq),sizeof(int),1,fp);
-  s->ids = (char **)malloc(s->nseq*sizeof(char*));
-  for (i=0; i<s->nseq;++i) s->ids[i] = readString(fp);
-  s->seqTermOrder = (int *)malloc(s->nseq*sizeof(int));
-  fread(s->seqTermOrder,sizeof(int),s->nseq,fp);  
-  s->seqlengths = (IndexType *)malloc(s->nseq*sizeof(IndexType));
-  fread(s->seqlengths,sizeof(IndexType),s->nseq,fp);
+  s->ids = (char **)malloc((size_t)s->nseq * sizeof(char*));
+  s->id_chunks = NULL;
+  s->n_id_chunks = 0;
 
-  //  s->sa = (uchar *)malloc(s->ncheck*s->nbytes*sizeof(uchar));
-  //  fread(s->sa,sizeof(uchar),s->ncheck*s->nbytes,fp);
+  if (s->nseq > 0) {
+    size_t chunk_sz = (size_t)s->nseq * 24u;
+    if (chunk_sz < 65536u) chunk_sz = 65536u;
+    if (chunk_sz > 4u * 1024u * 1024u) chunk_sz = 4u * 1024u * 1024u;
+
+    int chunks_cap = 16;
+    s->id_chunks = (char **)malloc((size_t)chunks_cap * sizeof(char*));
+    char *cur_chunk = (char *)malloc(chunk_sz);
+    s->id_chunks[s->n_id_chunks++] = cur_chunk;
+    size_t cur_used = 0;
+
+    uchar rbuf[65536];
+    size_t rpos = 0;
+    size_t rlen = 0;
+
+    for (i = 0; i < s->nseq; ++i) {
+      if (rpos == rlen) {
+        rlen = fread(rbuf, 1, sizeof(rbuf), fp);
+        rpos = 0;
+      }
+      size_t l = (rpos < rlen) ? (size_t)rbuf[rpos++] : 0u;
+      if (cur_used + l + 1u > chunk_sz) {
+        if (s->n_id_chunks == chunks_cap) {
+          chunks_cap *= 2;
+          s->id_chunks = (char **)realloc(s->id_chunks, (size_t)chunks_cap * sizeof(char*));
+        }
+        cur_chunk = (char *)malloc(chunk_sz);
+        s->id_chunks[s->n_id_chunks++] = cur_chunk;
+        cur_used = 0;
+      }
+      char *dst = cur_chunk + cur_used;
+      cur_used += l + 1u;
+      size_t rem = l;
+      char *out = dst;
+      while (rem > 0) {
+        size_t avail = rlen - rpos;
+        if (avail == 0) {
+          rlen = fread(rbuf, 1, sizeof(rbuf), fp);
+          rpos = 0;
+          avail = rlen;
+          if (avail == 0) break;
+        }
+        size_t take = (rem < avail) ? rem : avail;
+        memcpy(out, rbuf + rpos, take);
+        rpos += take;
+        out += take;
+        rem -= take;
+      }
+      dst[l] = '\0';
+      s->ids[i] = dst;
+    }
+
+    if (rpos < rlen) {
+      fseek(fp, -(long)(rlen - rpos), SEEK_CUR);
+    }
+  }
+
+  s->seqTermOrder = (int *)malloc((size_t)s->nseq * sizeof(int));
+  fread(s->seqTermOrder,sizeof(int),(size_t)s->nseq,fp);
+  s->seqlengths = (IndexType *)malloc((size_t)s->nseq * sizeof(IndexType));
+  fread(s->seqlengths,sizeof(IndexType),(size_t)s->nseq,fp);
 
   s->sa = NULL;
   s->maxlength=0;
@@ -316,8 +376,10 @@ suffixArray *read_suffixArray_header(FILE *fp) {
 
 /* Read SA  */
 void read_suffixArray_body(suffixArray *s, FILE *fp) {
-  s->sa = (uchar *)malloc(s->ncheck*s->nbytes*sizeof(uchar));
-  fread(s->sa,sizeof(uchar),s->ncheck*s->nbytes,fp);
+  size_t total = (size_t)s->ncheck * (size_t)s->nbytes;
+  size_t bytes = total * sizeof(uchar);
+  s->sa = (uchar *)malloc(bytes);
+  fread(s->sa,sizeof(uchar),total,fp);
 }
 
 

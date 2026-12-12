@@ -23,6 +23,8 @@ typedef struct {
   // Sequence information
   int nseq;              // Number of sequences
   char **ids;            // IDs (in order of forward sorted seqs)
+  char **id_chunks;      // Chunked string arena backing ids[]
+  int n_id_chunks;       // Number of allocated arena chunks
   int *seqTermOrder;     // Order of sequence termination
   IndexType *seqlengths; // lengths of sequences
   IndexType maxlength;   // Maximum length of sequences

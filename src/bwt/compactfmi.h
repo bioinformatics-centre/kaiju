@@ -12,8 +12,8 @@ typedef struct {
   uchar *bwt;         // BWT string
   int N1;             // Total number of entries in index 1 (bwtlen>>ex1 +1);
   int N2;             // Total number of entries in index 2 (bwtlen>>ex2 +1);
-  IndexType **index1; // FM index1 (one array per letter)
-  ushort **index2;    // Counts relative to index1 checkpoints (assuming 16 bit int)
+  IndexType *index1;  // Flat FM index1: index1[(size_t)chpt1 * alen + c]
+  ushort *index2;     // Flat relative counts: index2[(size_t)chpt2 * alen + c]
   int *startLcode;    // start numbers for byte encoding of letter and number
 } FMI;
 

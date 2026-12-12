@@ -144,9 +144,9 @@ uchar *retrieve_seq(int snum, BWT *b) {
 
 /* Find whole (initial) suffix interval for letter ct */
 IndexType InitialSI(FMI *f, uchar ct, IndexType *si) {
-	IndexType r = f->N1-1;
-	si[0]=f->index1[r][ct];
-	if (ct<f->alen-1) si[1]=f->index1[r][ct+1];
+	size_t base = (size_t)(f->N1 - 1) * (size_t)f->alen;
+	si[0] = f->index1[base + ct];
+	if (ct < f->alen - 1) si[1] = f->index1[base + ct + 1];
 	else si[1]=f->bwtlen;
 	return si[1]-si[0]+1;
 }
